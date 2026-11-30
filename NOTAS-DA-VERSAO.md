@@ -4,7 +4,9 @@ Cada versão do MetroSP sai num instalador só, `MetroSP-Setup-<versão>.exe`, c
 A versão de cada plugin aparece entre parênteses. As notas antigas de cada plugin ficam em
 `revit/NOTAS-DA-VERSAO.md` e `civil3d/NOTAS-DA-VERSAO.md`.
 
-## Próxima versão (em preparo)
+## 1.0.23 (30/11/2026)
+
+Revit 0.3.23 · Civil 3D 0.12.9
 
 - Revit, **Exportar IFC mais rápido em modelos com armadura**: a etapa que grava as quantidades das barras
   (Qto_ReinforcingElementBaseQuantities) procurava no IFC inteiro, uma vez para cada barra, se o Qto antigo ainda era
