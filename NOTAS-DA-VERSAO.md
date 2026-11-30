@@ -6,6 +6,15 @@ A versão de cada plugin aparece entre parênteses. As notas antigas de cada plu
 
 ## Próxima versão (em preparo)
 
+- Revit, **Exportar IFC mais rápido em modelos com armadura**: a etapa que grava as quantidades das barras
+  (Qto_ReinforcingElementBaseQuantities) procurava no IFC inteiro, uma vez para cada barra, se o Qto antigo ainda era
+  usado. Agora faz isso numa passada só. No IFC MB-15.25.06 (1.436 barras, 157 MB), essa etapa caiu de 2 min 10 s para
+  menos de 1 s, e o complemento do IFC inteiro (fora o Revit) caiu de 2 min 20 s para uns 15 s. O IFC sai igual.
+- Revit, **Exportar IFC**: o resumo e o registro (.log.txt) mostram também o tempo de cada etapa do MetroSP que levou
+  1 s ou mais (ligações metálicas, perfis, conferência das medidas, armaduras, correções etc.), para achar o que
+  ainda demora num modelo grande.
+- Falta testar no Revit: exportar um modelo com armadura (ex.: MB-15.25.06) e conferir o tempo total, a linha "Tempo por
+  etapa do MetroSP" no resumo e as quantidades das barras no IFC (iguais às de antes).
 - Revit, **Perfis de exportação IFC sem abas**: cada perfil mostra os seus 3 arquivos, um por linha (1 configuração
   .json, 1 property sets .txt e 1 mapeamento .txt, opcional), com **Abrir**/**Editar...**, **Trocar...** e **⋯** (voltar
   ao original, salvar uma cópia, abrir a pasta). Para ligar um arquivo ao perfil, basta arrastá-lo para a linha dele.
