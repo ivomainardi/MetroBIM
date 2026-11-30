@@ -234,6 +234,34 @@ namespace MetroSP.Ifc
             return false;
         }
 
+        /// <summary>
+        /// Dos ids pedidos, os que alguma outra entidade cita: o mesmo que Referenciado(id) para cada um, mas numa
+        /// passada só pelo arquivo (num IFC grande, uma passada por id levava minutos).
+        /// </summary>
+        public HashSet<int> Referenciados(ICollection<int> ids)
+        {
+            var achados = new HashSet<int>();
+            if (ids.Count == 0) return achados;
+            var procurados = ids as HashSet<int> ?? new HashSet<int>(ids);
+            void Procurar(int x, string texto, int de)
+            {
+                for (int p = texto.IndexOf('#', de); p >= 0; p = texto.IndexOf('#', p + 1))
+                {
+                    int v = 0, i = p + 1;
+                    while (i < texto.Length && texto[i] >= '0' && texto[i] <= '9' && v < 100000000) v = v * 10 + (texto[i++] - '0');
+                    if (i > p + 1 && v != x && procurados.Contains(v)) achados.Add(v);
+                }
+            }
+            foreach (var x in Ids)
+            {
+                var e = _byId[x];
+                if (e != null) { foreach (var a in e.Args) Procurar(x, a, 0); }
+                else { var raw = _raw[x]; Procurar(x, raw, raw.IndexOf('=')); }
+                if (achados.Count == procurados.Count) break;
+            }
+            return achados;
+        }
+
         static bool ContemRef(string texto, string r, int de)
         {
             int p = texto.IndexOf(r, de, StringComparison.Ordinal);

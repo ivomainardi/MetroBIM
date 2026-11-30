@@ -101,8 +101,9 @@ namespace MetroSP.Ifc
                 if (ficam.Count > 0) m.SetArg(rel.Id, 4, StepModel.RefListText(ficam));
                 else { m.Remove(rel.Id); qtosAntigos.Add(def); }
             }
+            HashSet<int> aindaUsados = m.Referenciados(qtosAntigos);   // uma passada só pelo arquivo
             foreach (int def in qtosAntigos)
-                if (!m.Referenciado(def)) m.Remove(def);   // as quantidades dele podem ter ido para o novo
+                if (!aindaUsados.Contains(def)) m.Remove(def);   // as quantidades dele podem ter ido para o novo
 
             // Um Qto para cada combinação de valores (barras iguais compartilham o mesmo).
             bool ifc4 = !ifc2x3;

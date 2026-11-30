@@ -85,6 +85,15 @@ namespace MetroSP.Commands
             UsoEstruturalIfc usoEstrutural = null;
             Dictionary<long, string> classesPedidas = null;
             TimeSpan tCorrecoes = TimeSpan.Zero;
+            // Tempo de cada etapa do MetroSP (antes e depois do exportador), para o registro.
+            var etapas = new List<(string Nome, TimeSpan Tempo)>();
+            TimeSpan marca = TimeSpan.Zero;
+            void Etapa(string nome)
+            {
+                TimeSpan agora = relogio.Elapsed;
+                etapas.Add((nome, agora - marca));
+                marca = agora;
+            }
             try
             {
                 Directory.CreateDirectory(pastaTemp);
@@ -103,29 +112,35 @@ namespace MetroSP.Commands
                     RastroExportacao.Passo(passo = "carregar os property sets no modelo");
                     if (!string.IsNullOrEmpty(janela.PropertySetsEscolhido))
                         avisoPsets = PsetsNoModelo.Carregar(doc, janela.PropertySetsEscolhido);
+                    Etapa("property sets no modelo");
 
                     // Tabela de categorias → classe IFC do esquema do setup (janela Categorias IFC), se houver.
                     RastroExportacao.Passo(passo = "aplicar a tabela de categorias IFC");
                     avisoCategorias = CategoriasIfc.AplicarNaExportacao(doc, setup.Versao.ToString());
+                    Etapa("tabela de categorias");
 
                     // Arquivo de coordenação: classes IFC por família e por elemento do perfil ativo, só nesta exportação.
                     RastroExportacao.Passo(passo = "aplicar as classes por família do arquivo de coordenação");
                     avisoCoordenacao = Coordenacao.CoordenacaoRevit.AplicarNaExportacao(doc);
+                    Etapa("classes do arquivo de coordenação");
 
                     // Áreas do Revit (planos de área) nunca vão para o IFC: sairiam como IfcSpace. Só nesta exportação.
                     RastroExportacao.Passo(passo = "deixar as áreas fora do IFC");
                     areas = AreasIfc.Preparar(doc);
+                    Etapa("áreas fora do IFC");
 
                     // Vigas que pelo uso estrutural ou pela posição seriam outra classe: só aviso (a classe é do projetista).
                     RastroExportacao.Passo(passo = "conferir o uso estrutural dos perfis");
                     try { usoEstrutural = UsoEstruturalIfc.Conferir(doc, janela.Vista); }
                     catch { usoEstrutural = null; }
+                    Etapa("uso estrutural dos perfis");
 
                     // Sempre exportar os eixos: Grids visíveis na vista filtrada e exportáveis na tabela, só nesta exportação.
                     if (janela.SempreEixos)
                     {
                         RastroExportacao.Passo(passo = "preparar os eixos (Grids)");
                         eixos = EixosIfc.Preparar(doc, janela.Vista);
+                        Etapa("eixos");
                     }
 
                     // Ligações metálicas: parafusos, chapas e soldas como elementos próprios (o exportador só separa no IFC 2x3).
@@ -134,6 +149,7 @@ namespace MetroSP.Commands
                     {
                         try { aco = AcoIfc.Preparar(doc, janela.Vista, FiltroIfc.Fase(doc, janela.Fase, janela.Vista)); }
                         catch (Exception ex) { aco = null; avisoAco = "Ligações metálicas: não deu para separar as peças (" + ex.Message + "); saíram como o exportador do Revit faz."; }
+                        Etapa("separar as peças das ligações metálicas");
                     }
 
                     using (var progresso = Ui.Progresso.Abrir("Exportar IFC"))
@@ -144,6 +160,7 @@ namespace MetroSP.Commands
                         tPreparo = relogio.Elapsed;
                         exportou = doc.Export(pastaTemp, janela.NomeArquivo + ".ifc", opcoes);
                         tExportador = relogio.Elapsed - tPreparo;
+                        marca = relogio.Elapsed;
                     }
                     // Classe pedida dos elementos que saíram como proxy: lida ainda aqui, porque o "Exportar para IFC como" do
                     // arquivo de coordenação só existe nesta transação.
@@ -153,10 +170,12 @@ namespace MetroSP.Commands
                         try { classesPedidas = CorrecoesRevit.ClassesPedidas(doc, Ifc.CorrecoesIfc.TagsDeProxies(arquivo)); }
                         catch { classesPedidas = null; }
                         tCorrecoes += relogio.Elapsed - t0;
+                        Etapa("classe pedida dos proxies");
                     }
                     eixos?.Restaurar();
                     areas?.Restaurar();
                     aco?.Restaurar(doc);
+                    Etapa("desfazer o que foi só da exportação");
 
                     if (exportou && setup.GravaGuid)
                     {
@@ -202,11 +221,13 @@ namespace MetroSP.Commands
                 {
                     try { georref = LocalizacaoIfc.RemoverGeorreferencia(arquivo); }
                     catch (Exception ex) { georref = "Não foi possível tirar o EPSG do IFC: " + ex.Message; }
+                    Etapa("tirar o EPSG");
                 }
                 // O IfcSite sai sempre com a lat/long do Project Base Point, mesmo que o Revit não tenha aceitado no Location.
                 string latLong;
                 try { latLong = local.CorrigirLatLongIfc(arquivo); }
                 catch (Exception ex) { latLong = "Não foi possível corrigir a latitude/longitude do IfcSite: " + ex.Message; }
+                Etapa("latitude e longitude do IfcSite");
                 // Classificação dos padrões (e Classification Manager) que o exportador deixou só em property set → IfcClassificationReference.
                 // Dados do IfcProject, IfcSite e IfcBuilding (etapa 1) e Pset MetroSP_Projeto: completa o que o exportador não grava.
                 var avisosClassificacao = new List<string>();
@@ -218,6 +239,7 @@ namespace MetroSP.Commands
                     var modelo = Ifc.StepModel.Load(arquivo);
                     bool salvar = false;
                     gridsNoIfc = modelo.OfType("IFCGRID").Count();
+                    Etapa("ler o IFC");
                     // Peças das ligações metálicas: dados, GlobalId estável e agrupamento na ligação (antes da contagem).
                     if (avisoAco != null) avisosClassificacao.Add(avisoAco);
                     if (interrompida != null) avisosClassificacao.Add("Exportação anterior: o Revit fechou no meio, na etapa " + interrompida + ".");
@@ -230,6 +252,7 @@ namespace MetroSP.Commands
                             try { salvar |= Ifc.FixadoresIfc.Aplicar(modelo, aco.Pecas, avisosClassificacao.Add).Pecas > 0; }
                             catch (Exception ex) { avisosClassificacao.Add("Não foi possível completar as peças das ligações metálicas: " + ex.Message); }
                         }
+                        Etapa("completar as peças das ligações");
                     }
                     // Vigas, pilares e barras com o corpo no dobro do comprimento (exportador do Revit): volta ao comprimento do Revit.
                     try
@@ -248,9 +271,11 @@ namespace MetroSP.Commands
                             avisosClassificacao.Add($"Perfis metálicos: a geometria de {semCorpo} barra(s) não foi lida pela API; elas ficaram com a barra inteira, sem os recortes das ligações.");
                     }
                     catch (Exception ex) { avisosClassificacao.Add("Não foi possível conferir o comprimento dos perfis metálicos: " + ex.Message); }
+                    Etapa("perfis metálicos");
                     // Todos os objetos: largura, profundidade e altura do corpo no IFC contra o Revit (só confere, no registro).
                     try { avisosClassificacao.AddRange(Ifc.ConferenciaGeometriaIfc.Aplicar(modelo, id => CaixaRevit(doc, id)).Linhas()); }
                     catch (Exception ex) { avisosClassificacao.Add("Não foi possível conferir as medidas dos objetos: " + ex.Message); }
+                    Etapa("conferência das medidas");
                     // O que saiu: elementos por classe e, se o IFC saiu só com ambientes, a causa provável (fase ou vista).
                     try
                     {
@@ -258,8 +283,10 @@ namespace MetroSP.Commands
                             FiltroIfc.Fase(doc, janela.Fase, janela.Vista), out semElementos);
                     }
                     catch (Exception ex) { linhasElementos.Add("Não foi possível contar os elementos do IFC: " + ex.Message); }
+                    Etapa("contagem dos elementos");
                     try { salvar |= Ifc.IfcClassificacao.Aplicar(modelo, Ifc.RegraIfc.DosPadroes(), avisosClassificacao.Add) > 0; }
                     catch (Exception ex) { avisosClassificacao.Add("Não foi possível gravar a classificação como IfcClassificationReference: " + ex.Message); }
+                    Etapa("classificação");
                     // Status de fase (Pset_*Common.Status e Estado do Pset Metro) na fase exportada.
                     try
                     {
@@ -274,6 +301,7 @@ namespace MetroSP.Commands
                         }
                     }
                     catch (Exception ex) { avisosClassificacao.Add("Não foi possível gravar o status da fase: " + ex.Message); }
+                    Etapa("status de fase");
                     var cacheBarras = new Dictionary<long, IReadOnlyList<Ifc.BarraRevit>>();
                     IReadOnlyList<Ifc.BarraRevit> barrasRevit(long id) =>
                         cacheBarras.TryGetValue(id, out var emCache) ? emCache : cacheBarras[id] = ArmaduraRevit.Barras(doc, id);
@@ -286,6 +314,7 @@ namespace MetroSP.Commands
                         if (armaduras.ToString() is string linha) avisosClassificacao.Add(linha);
                     }
                     catch (Exception ex) { avisosClassificacao.Add("Não foi possível gravar as quantidades das armaduras: " + ex.Message); }
+                    Etapa("quantidades das armaduras");
                     // Correções do exportador: classe IFC dos proxies, lances de escada/rampa, telas soldadas, quantidades base,
                     // MetroQto, sistemas MEP e materiais (janela "O que o MetroSP corrige no IFC").
                     TimeSpan t1 = relogio.Elapsed;
@@ -301,6 +330,7 @@ namespace MetroSP.Commands
                     }
                     catch (Exception ex) { avisosClassificacao.Add("Não foi possível aplicar as correções do exportador: " + ex.Message); }
                     tCorrecoes += relogio.Elapsed - t1;
+                    Etapa("correções do exportador");
                     // Armaduras: dados padrão da barra (diâmetro, área, aço, superfície, função), anéis fechados com 3 pontos,
                     // MetroQto das barras variáveis e material sem a categoria do aço. Depois das correções, para valer o da barra.
                     try
@@ -310,6 +340,7 @@ namespace MetroSP.Commands
                         avisosClassificacao.AddRange(armadurasIso.Linhas());
                     }
                     catch (Exception ex) { avisosClassificacao.Add("Não foi possível completar os dados padrão das armaduras: " + ex.Message); }
+                    Etapa("dados padrão das armaduras");
                     // Tipo de dado das massas e do módulo de elasticidade nos Psets do Metrô (o arquivo de Psets do Revit só tem Real).
                     try
                     {
@@ -321,6 +352,7 @@ namespace MetroSP.Commands
                         }
                     }
                     catch (Exception ex) { avisosClassificacao.Add("Não foi possível ajustar o tipo das propriedades do Metrô: " + ex.Message); }
+                    Etapa("tipos dos Psets do Metrô");
                     try
                     {
                         escolha.Dados.AplicarNoIfc(modelo, out bool alterouDados);
@@ -331,7 +363,9 @@ namespace MetroSP.Commands
                     // Por último: Plugin e VersaoPlugin no Pset MetroSP_Projeto e a marca no cabeçalho.
                     try { Ifc.OrigemIfc.Marcar(modelo, "MetroSP Revit"); salvar = true; }
                     catch (Exception ex) { avisosClassificacao.Add("Não foi possível gravar a origem MetroSP no IFC: " + ex.Message); }
+                    Etapa("dados do projeto e origem MetroSP");
                     if (salvar) modelo.Save(arquivo);
+                    Etapa("gravar o IFC");
                 }
                 catch (Exception ex) { avisosClassificacao.Add("Não foi possível completar o IFC (classificação e dados do projeto): " + ex.Message); }
                 if (local.Erro == null)
@@ -340,6 +374,7 @@ namespace MetroSP.Commands
                     escolha.Longitude = local.Longitude;
                 }
                 conferencia = local.ConferirIfc(arquivo, escolha, janela.EpsgEmBranco);
+                Etapa("conferir a localização no IFC");
                 if (latLong != null) conferencia.Linhas.Insert(0, latLong);
                 conferencia.Linhas.InsertRange(0, linhasElementos);
                 if (semElementos) conferencia.TemProblema = true;
@@ -359,9 +394,15 @@ namespace MetroSP.Commands
                 return Result.Failed;
             }
             arquivo = destino;
+            Etapa("mover para a pasta escolhida");
             TimeSpan tTotal = relogio.Elapsed;
             conferencia.Linhas.Add($"Tempo: {Duracao(tTotal)} no total ({Duracao(tPreparo)} de preparação, {Duracao(tExportador)} no exportador do Revit, " +
                                    $"{Duracao(tTotal - tPreparo - tExportador)} para completar e conferir o IFC, dos quais {Duracao(tCorrecoes)} nas correções do exportador).");
+            // Etapas do MetroSP que levaram 1 s ou mais, da mais demorada para a mais rápida.
+            var demoradas = etapas.GroupBy(x => x.Nome).Select(g => (Nome: g.Key, Tempo: TimeSpan.FromTicks(g.Sum(x => x.Tempo.Ticks))))
+                .Where(x => x.Tempo.TotalSeconds >= 1).OrderByDescending(x => x.Tempo).ToList();
+            if (demoradas.Count > 0)
+                conferencia.Linhas.Add("Tempo por etapa do MetroSP: " + string.Join("; ", demoradas.Select(x => $"{x.Nome} {Duracao(x.Tempo)}")) + ".");
             string log = local.GravarLog(doc, arquivo, setup.Nome, escolha, alteracoes, conferencia,
                 uiapp.Application.VersionName, Ui.SobreWindow.Versao);
             // Valores do exportador que o MetroSP trocou (quantidades zeradas ou diferentes do Revit), para conferir depois.
